@@ -35,7 +35,7 @@ export { hashRouter, whereInHash } from "./router.js";
 export type { Chapter, TourRouter, TourStep, Where } from "./steps.js";
 export type { TourText } from "./tour.js";
 
-export const VERSION = "0.1.1";
+export const VERSION = "0.1.2";
 
 // The tour's colour tokens, as --gd-<token> on .gd-frame: accent and accent-fg are its brand
 // colour and the text on it; bg, surface, fg, muted, muted-fg and border its panels and words;
