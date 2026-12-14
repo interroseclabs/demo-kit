@@ -48,10 +48,11 @@ export async function check({ page: file, routes, width = 1440, height = 900, mi
     return ok;
   };
   const waitFor = async (expression, ms = 10000) => {
-    const until = Date.now() + ms;
+    // Timed by performance.now(), which only moves forward.
+    const until = performance.now() + ms;
     for (;;) {
       const v = await page.evaluate(expression).catch(() => null);
-      if (v || Date.now() > until) return v;
+      if (v || performance.now() > until) return v;
       await sleep(100);
     }
   };

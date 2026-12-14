@@ -117,18 +117,19 @@ export async function launch({ width = 1440, height = 900 } = {}) {
   };
 }
 
-// settle waits until the page's text has stopped changing and nothing is being read, or ms pass.
+// settle waits until the page's text has stopped changing and nothing is being read, or ms pass,
+// timed by performance.now(), which only moves forward.
 export async function settle(page, { quiet = 600, max = 15000 } = {}) {
-  const until = Date.now() + max;
+  const until = performance.now() + max;
   let last = null;
-  let since = Date.now();
-  while (Date.now() < until) {
+  let since = performance.now();
+  while (performance.now() < until) {
     await sleep(150);
     const text = (await page.evaluate("document.body?.innerText ?? ''").catch(() => "")) ?? "";
     if (text !== last || page.inflight.size > 0) {
       last = text;
-      since = Date.now();
-    } else if (Date.now() - since >= quiet) return;
+      since = performance.now();
+    } else if (performance.now() - since >= quiet) return;
   }
 }
 

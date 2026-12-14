@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { mountDemo, type Chapter, type DemoOptions } from "../../src/index";
 import { CONFIG_ID } from "../../src/config";
@@ -50,12 +50,13 @@ function app(mount: HTMLElement) {
 
 const ui = () => document.querySelector(".gd-ui")!.shadowRoot!;
 const q = (sel: string) => ui().querySelector<HTMLElement>(sel);
+// Timed by performance.now(), so it still times out where a test fixes Date.
 const until = async <T,>(f: () => T | null | undefined, ms = 4000): Promise<T> => {
-  const end = Date.now() + ms;
+  const end = performance.now() + ms;
   for (;;) {
     const v = f();
     if (v) return v;
-    if (Date.now() > end) throw new Error("timed out");
+    if (performance.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 20));
   }
 };
@@ -144,4 +145,85 @@ describe("mountDemo", () => {
     document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     await until(() => (q('nav[aria-label="Tour chapters"]') ? null : true));
   });
+});
+
+// A host page may fix Date at one instant, to show its data as of then: the tour's waits are timed by
+// a clock that only moves forward, so they still end.
+describe("with Date fixed by the host page", () => {
+  // A step whose element shows only once a control is pressed, as a menu's list does: the tour
+  // looks for it, and presses the control when it isn't there.
+  const menu: Chapter[] = [
+    {
+      title: "The menu",
+      blurb: "Opened by the tour",
+      steps: [
+        { id: "page", title: "The page", body: "A page.", to: "/menu", anchor: { section: "Menu page" } },
+        {
+          id: "list",
+          title: "The list",
+          body: "Opened for you.",
+          to: "/menu",
+          anchor: { label: "Menu list" },
+          needs: { open: { label: "Menu list" }, by: { text: "Open the menu" } },
+        },
+        { id: "after", title: "After", body: "Elsewhere.", to: "/shipments", anchor: { section: "Shipments" } },
+      ],
+    },
+  ];
+  function menuApp(mount: HTMLElement) {
+    const draw = () => {
+      const route = location.hash.replace(/^#/, "").split("?")[0];
+      if (route === "/shipments") {
+        mount.innerHTML = `<section aria-label="Shipments"><table><tr><td>SHP-1</td></tr></table></section>`;
+        return;
+      }
+      mount.innerHTML = `<section aria-label="Menu page"><button type="button">Open the menu</button></section>`;
+      mount.querySelector("button")!.addEventListener("click", () => {
+        const list = document.createElement("ul");
+        list.setAttribute("aria-label", "Menu list");
+        list.innerHTML = "<li>One</li>";
+        mount.querySelector("section")!.append(list);
+      });
+    };
+    draw();
+    window.addEventListener("hashchange", draw);
+    return () => window.removeEventListener("hashchange", draw);
+  }
+  const at = (id: string) => () => (q('[data-gd="card"]')?.dataset.gdStep === id ? q('[data-gd="card"]') : null);
+
+  it("opens a step's control after its wait, by Next and by Back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2030-01-01T00:00:00Z") });
+    try {
+      const stop = menuApp(mountDemo({ chapters: menu, text }));
+      q('[data-gd="start"]')!.click();
+      await until(at("page"));
+      q('[data-gd="next"]')!.click();
+      let card = await until(at("list"));
+      await until(() => (card.dataset.gdAnchor === "found" ? true : null));
+      expect(document.querySelector('[aria-label="Menu list"]')).not.toBeNull();
+      q('[data-gd="next"]')!.click();
+      await until(at("after"));
+      // Back into the step: its page is drawn afresh with the list shut, and the tour opens it again.
+      q('[data-gd="back"]')!.click();
+      card = await until(at("list"));
+      await until(() => (card.dataset.gdAnchor === "found" ? true : null));
+      expect(document.querySelector('[aria-label="Menu list"]')).not.toBeNull();
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 12000);
+
+  it("says a step's element isn't on the page once its wait ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2030-01-01T00:00:00Z") });
+    try {
+      const stop = app(mountDemo({ chapters: [{ title: "C", blurb: "b", steps: [{ id: "x", title: "X", body: "x", to: "/overview", anchor: { section: "Nowhere" } }] }], text }));
+      q('[data-gd="start"]')!.click();
+      const card = await until(() => q('[data-gd="card"]'), 9000);
+      expect(card.dataset.gdAnchor).toBe("missing");
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 12000);
 });
