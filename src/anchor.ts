@@ -92,15 +92,17 @@ export function describeAnchor(anchor: Anchor): string {
 }
 
 // waitForAnchor is the element anchor names once it is on screen, or null after timeout ms: a step
-// is entered as its page loads.
+// is entered as its page loads. The wait is timed by performance.now(), a clock that only moves
+// forward: a host page may fix or move Date (to show its data as of one instant), and a wait timed
+// by Date would then never end, or end at once.
 export function waitForAnchor(anchor: Anchor, timeout = 6000, signal?: AbortSignal): Promise<HTMLElement | null> {
   return new Promise((resolve) => {
-    const until = Date.now() + timeout;
+    const until = performance.now() + timeout;
     const look = () => {
       if (signal?.aborted) return resolve(null);
       const e = findAnchor(anchor);
       if (e) return resolve(e);
-      if (Date.now() > until) return resolve(null);
+      if (performance.now() > until) return resolve(null);
       setTimeout(look, 80);
     };
     look();
